@@ -1,0 +1,121 @@
+┌─────────────────────────────────────┐
+│┌───────────────────────────────────┐│
+││    Query Profiling Information    ││
+│└───────────────────────────────────┘│
+└─────────────────────────────────────┘
+EXPLAIN ANALYZE WITH history AS (     SELECT s.branch, sum(f.revenue) AS scd2     FROM fact_registration f JOIN dim_student s USING (student_key)     GROUP BY s.branch ), today AS (     SELECT cur.branch, sum(f.revenue) AS scd1     FROM fact_registration f JOIN dim_student old USING (student_key)     JOIN dim_student cur ON cur.person_id = old.person_id AND cur.is_current     GROUP BY cur.branch ) SELECT coalesce(h.branch, t.branch) AS branch, coalesce(scd2,0) AS historical,        coalesce(scd1,0) AS current_branch, coalesce(scd1,0) - coalesce(scd2,0) AS delta FROM history h FULL JOIN today t USING (branch) ORDER BY branch;
+┌────────────────────────────────────────────────┐
+│┌──────────────────────────────────────────────┐│
+││              Total Time: 0.0046s             ││
+│└──────────────────────────────────────────────┘│
+└────────────────────────────────────────────────┘
+┌───────────────────────────┐
+│           QUERY           │
+└─────────────┬─────────────┘
+┌─────────────┴─────────────┐
+│      EXPLAIN_ANALYZE      │
+│    ────────────────────   │
+│           0 Rows          │
+│          (0.00s)          │
+└─────────────┬─────────────┘
+┌─────────────┴─────────────┐
+│          ORDER_BY         │
+│    ────────────────────   │
+│    COALESCE(h.branch, t   │
+│        .branch) ASC       │
+│                           │
+│           3 Rows          │
+│          (0.00s)          │
+└─────────────┬─────────────┘
+┌─────────────┴─────────────┐
+│         PROJECTION        │
+│    ────────────────────   │
+│           branch          │
+│         historical        │
+│       current_branch      │
+│           delta           │
+│                           │
+│           3 Rows          │
+│          (0.00s)          │
+└─────────────┬─────────────┘
+┌─────────────┴─────────────┐
+│         PROJECTION        │
+│    ────────────────────   │
+│           branch          │
+│           branch          │
+│         historical        │
+│       current_branch      │
+│                           │
+│           3 Rows          │
+│          (0.00s)          │
+└─────────────┬─────────────┘
+┌─────────────┴─────────────┐
+│         HASH_JOIN         │
+│    ────────────────────   │
+│      Join Type: FULL      │
+│                           │
+│        Conditions:        ├───────────────────────────────────────────┐
+│      branch = branch      │                                           │
+│                           │                                           │
+│           3 Rows          │                                           │
+│          (0.00s)          │                                           │
+└─────────────┬─────────────┘                                           │
+┌─────────────┴─────────────┐                             ┌─────────────┴─────────────┐
+│       HASH_GROUP_BY       │                             │       HASH_GROUP_BY       │
+│    ────────────────────   │                             │    ────────────────────   │
+│         Groups: #0        │                             │         Groups: #0        │
+│    Aggregates: sum(#1)    │                             │    Aggregates: sum(#1)    │
+│                           │                             │                           │
+│           3 Rows          │                             │           3 Rows          │
+│          (0.00s)          │                             │          (0.00s)          │
+└─────────────┬─────────────┘                             └─────────────┬─────────────┘
+┌─────────────┴─────────────┐                             ┌─────────────┴─────────────┐
+│         PROJECTION        │                             │         PROJECTION        │
+│    ────────────────────   │                             │    ────────────────────   │
+│           branch          │                             │           branch          │
+│          revenue          │                             │          revenue          │
+│                           │                             │                           │
+│         25000 Rows        │                             │         25000 Rows        │
+│          (0.00s)          │                             │          (0.00s)          │
+└─────────────┬─────────────┘                             └─────────────┬─────────────┘
+┌─────────────┴─────────────┐                             ┌─────────────┴─────────────┐
+│         HASH_JOIN         │                             │         HASH_JOIN         │
+│    ────────────────────   │                             │    ────────────────────   │
+│      Join Type: INNER     │                             │      Join Type: INNER     │
+│                           │                             │                           │
+│        Conditions:        ├──────────────┐              │        Conditions:        ├───────────────────────────────────────────┐
+│ student_key = student_key │              │              │ student_key = student_key │                                           │
+│                           │              │              │                           │                                           │
+│         25000 Rows        │              │              │         25000 Rows        │                                           │
+│          (0.00s)          │              │              │          (0.00s)          │                                           │
+└─────────────┬─────────────┘              │              └─────────────┬─────────────┘                                           │
+┌─────────────┴─────────────┐┌─────────────┴─────────────┐┌─────────────┴─────────────┐                             ┌─────────────┴─────────────┐
+│         TABLE_SCAN        ││         TABLE_SCAN        ││         HASH_JOIN         │                             │         TABLE_SCAN        │
+│    ────────────────────   ││    ────────────────────   ││    ────────────────────   │                             │    ────────────────────   │
+│           Table:          ││     Table: dim_student    ││      Join Type: INNER     │                             │           Table:          │
+│     fact_registration     ││   Type: Sequential Scan   ││                           │                             │     fact_registration     │
+│                           ││                           ││        Conditions:        │                             │                           │
+│   Type: Sequential Scan   ││        Projections:       ││   person_id = person_id   │                             │   Type: Sequential Scan   │
+│                           ││        student_key        ││                           ├──────────────┐              │                           │
+│        Projections:       ││           branch          ││                           │              │              │        Projections:       │
+│        student_key        ││                           ││                           │              │              │        student_key        │
+│          revenue          ││                           ││                           │              │              │          revenue          │
+│                           ││                           ││                           │              │              │                           │
+│         25000 Rows        ││          862 Rows         ││          862 Rows         │              │              │         25000 Rows        │
+│          (0.00s)          ││          (0.00s)          ││          (0.00s)          │              │              │          (0.00s)          │
+└───────────────────────────┘└───────────────────────────┘└─────────────┬─────────────┘              │              └───────────────────────────┘
+                                                          ┌─────────────┴─────────────┐┌─────────────┴─────────────┐
+                                                          │         TABLE_SCAN        ││         TABLE_SCAN        │
+                                                          │    ────────────────────   ││    ────────────────────   │
+                                                          │     Table: dim_student    ││     Table: dim_student    │
+                                                          │   Type: Sequential Scan   ││   Type: Sequential Scan   │
+                                                          │                           ││                           │
+                                                          │        Projections:       ││        Projections:       │
+                                                          │        student_key        ││         person_id         │
+                                                          │         person_id         ││           branch          │
+                                                          │                           ││                           │
+                                                          │                           ││    Filters: is_current    │
+                                                          │                           ││                           │
+                                                          │          862 Rows         ││          800 Rows         │
+                                                          │          (0.00s)          ││          (0.00s)          │
+                                                          └───────────────────────────┘└───────────────────────────┘
